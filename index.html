@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Modern Greeting App</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="assets/css/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="card" aria-labelledby="welcome-title">
+        <div class="burst-layer" id="burstLayer" aria-hidden="true"></div>
+
+        <h1 id="welcome-title" class="welcome-label">Welcome</h1>
+        <p class="prompt-text">Enter Your Name</p>
+
+        <form id="greetForm" class="greet-form" novalidate>
+          <label for="nameInput" class="sr-only">Name input</label>
+          <input
+            id="nameInput"
+            class="name-input"
+            type="text"
+            autocomplete="name"
+            placeholder="Type your Name here"
+            maxlength="60"
+          />
+          <button id="greetButton" type="submit" class="greet-button">Greet</button>
+        </form>
+
+        <p
+          id="greetingOutput"
+          class="greeting-output"
+          aria-live="polite"
+          aria-atomic="true"
+        ></p>
+      </section>
+    </main>
+
+    <script src="assets/js/app.js"></script>
+  </body>
+</html>
