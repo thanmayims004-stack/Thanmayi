@@ -159,6 +159,21 @@ a:hover {
   text-decoration: none;
 }
 
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-16) var(--s-24);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
 .route-title {
   margin: 0;
   font-family: var(--serif);
@@ -179,6 +194,102 @@ a:hover {
   flex-direction: column;
   gap: var(--s-16);
   padding-top: var(--s-8);
+}
+
+.filter-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-16);
+}
+
+.job-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-24);
+}
+
+.job-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-16);
+  background: var(--bg);
+}
+
+.job-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-16);
+}
+
+.job-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.job-meta {
+  margin: 0;
+  max-width: 720px;
+}
+
+.source-badge {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-8) var(--s-16);
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-16);
+}
+
+.empty-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 24px;
+}
+
+.hidden {
+  display: none;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(17 17 17 / 35%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-24);
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 720px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  padding: var(--s-24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-16);
+}
+
+.modal-title {
+  font-size: 24px;
+}
+
+.modal-description {
+  margin: 0;
+  max-width: 720px;
 }
 
 .field-label {
@@ -210,6 +321,15 @@ a:hover {
 
   .top-nav__inner {
     gap: var(--s-16);
+  }
+
+  .filter-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .job-card__head {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 
