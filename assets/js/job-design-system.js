@@ -5,6 +5,7 @@ const routeLinks = document.querySelectorAll("[data-route-link]");
 const STORAGE_KEY = "job-notification-tracker:saved-jobs";
 const PREFS_KEY = "jobTrackerPreferences";
 const jobs = Array.isArray(window.JOBS_DATA) ? window.JOBS_DATA : [];
+const DIGEST_PREFIX = "jobTrackerDigest_";
 
 const ROUTES = {
   "/": { view: "landing", isNotFound: false },
@@ -102,6 +103,60 @@ function computeMatchScore(job, preferences) {
   if (job.source === "Linkedin") score += 5;
 
   return Math.min(score, 100);
+}
+
+function getTodayKey() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getDigestStorageKey(dateKey) {
+  return `${DIGEST_PREFIX}${dateKey}`;
+}
+
+function getDigestForDate(dateKey) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(getDigestStorageKey(dateKey)) || "null");
+    return parsed && Array.isArray(parsed.jobs) ? parsed : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function setDigestForDate(dateKey, digestPayload) {
+  localStorage.setItem(getDigestStorageKey(dateKey), JSON.stringify(digestPayload));
+}
+
+function generateDigestJobs(preferences) {
+  const ranked = jobs
+    .map((job) => ({ ...job, matchScore: computeMatchScore(job, preferences) }))
+    .sort((a, b) => {
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return a.postedDaysAgo - b.postedDaysAgo;
+    });
+  return ranked.slice(0, 10);
+}
+
+function digestTextFromJobs(digestJobs, dateLabel) {
+  const lines = [
+    "Top 10 Jobs For You - 9AM Digest",
+    dateLabel,
+    "",
+  ];
+  digestJobs.forEach((job, index) => {
+    lines.push(
+      `${index + 1}. ${job.title} | ${job.company}`,
+      `Location: ${job.location} | Experience: ${job.experience}`,
+      `Match Score: ${job.matchScore}%`,
+      `Apply: ${job.applyUrl}`,
+      ""
+    );
+  });
+  lines.push("This digest was generated based on your preferences.");
+  return lines.join("\n");
 }
 
 function setSavedIds(ids) {
@@ -306,9 +361,19 @@ function renderTemplate(route) {
 
   if (route.view === "digest") {
     return `
-      <section class="route-placeholder text-block">
-        <h1 class="route-title">Digest</h1>
-        <p class="route-subtext">Your daily premium summary will appear here in the next step.</p>
+      <section class="route-placeholder">
+        <div class="text-block">
+          <h1 class="route-title">Digest</h1>
+          <p class="route-subtext">Demo Mode: Daily 9AM trigger simulated manually.</p>
+        </div>
+        <div class="route-actions">
+          <button id="generateDigest" class="btn-primary" type="button">Generate Today's 9AM Digest (Simulated)</button>
+          <button id="copyDigest" class="btn-secondary" type="button">Copy Digest to Clipboard</button>
+          <a id="emailDigest" class="btn-secondary" href="#">Create Email Draft</a>
+        </div>
+        <p id="digestBlockingMessage" class="status-banner hidden">Set preferences to generate a personalized digest.</p>
+        <p id="digestNoMatchMessage" class="status-banner hidden">No matching roles today. Check again tomorrow.</p>
+        <section id="digestCard" class="digest-card hidden" aria-live="polite"></section>
       </section>
     `;
   }
@@ -503,6 +568,127 @@ function mountSettings() {
   });
 }
 
+function renderDigestCard(digestRecord) {
+  const digestCard = document.getElementById("digestCard");
+  if (!digestCard) return;
+  const dateLabel = new Date(digestRecord.date).toDateString();
+  const itemsMarkup = digestRecord.jobs
+    .map(
+      (job) => `
+      <article class="digest-item">
+        <h3 class="job-title">${job.title}</h3>
+        <p class="job-meta">${job.company}</p>
+        <p class="job-meta">${job.location} · ${job.experience}</p>
+        <p class="job-meta">Match Score: ${job.matchScore}%</p>
+        <a class="btn-primary" href="${job.applyUrl}" target="_blank" rel="noopener noreferrer">Apply</a>
+      </article>
+    `
+    )
+    .join("");
+
+  digestCard.innerHTML = `
+    <header class="digest-header">
+      <h2 class="route-title digest-title">Top 10 Jobs For You - 9AM Digest</h2>
+      <p class="route-subtext">${dateLabel}</p>
+    </header>
+    <div class="digest-list">${itemsMarkup}</div>
+    <footer class="digest-footer">
+      <p class="route-subtext">This digest was generated based on your preferences.</p>
+    </footer>
+  `;
+  digestCard.classList.remove("hidden");
+}
+
+function mountDigest() {
+  const generateButton = document.getElementById("generateDigest");
+  const copyButton = document.getElementById("copyDigest");
+  const emailLink = document.getElementById("emailDigest");
+  const blocking = document.getElementById("digestBlockingMessage");
+  const noMatch = document.getElementById("digestNoMatchMessage");
+  const digestCard = document.getElementById("digestCard");
+  if (!generateButton || !copyButton || !emailLink || !blocking || !noMatch || !digestCard) return;
+
+  const preferences = getPreferences();
+  const hasPrefs = hasPreferenceSignals(preferences);
+  const todayKey = getTodayKey();
+  const existingDigest = getDigestForDate(todayKey);
+
+  const setEmptyState = (showBlocking, showNoMatch) => {
+    blocking.classList.toggle("hidden", !showBlocking);
+    noMatch.classList.toggle("hidden", !showNoMatch);
+    digestCard.classList.add("hidden");
+    digestCard.innerHTML = "";
+    copyButton.setAttribute("aria-disabled", "true");
+    emailLink.setAttribute("aria-disabled", "true");
+    emailLink.href = "#";
+  };
+
+  const setDigestActions = (digestRecord) => {
+    const dateLabel = new Date(digestRecord.date).toDateString();
+    const plainText = digestTextFromJobs(digestRecord.jobs, dateLabel);
+    copyButton.removeAttribute("aria-disabled");
+    emailLink.removeAttribute("aria-disabled");
+    emailLink.href = `mailto:?subject=${encodeURIComponent(
+      "My 9AM Job Digest"
+    )}&body=${encodeURIComponent(plainText)}`;
+    copyButton.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(plainText);
+      } catch (_err) {
+        const textarea = document.createElement("textarea");
+        textarea.value = plainText;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        textarea.remove();
+      }
+    };
+  };
+
+  if (!hasPrefs) {
+    setEmptyState(true, false);
+  } else if (existingDigest && existingDigest.jobs.length > 0) {
+    blocking.classList.add("hidden");
+    noMatch.classList.add("hidden");
+    renderDigestCard(existingDigest);
+    setDigestActions(existingDigest);
+  } else if (existingDigest && existingDigest.jobs.length === 0) {
+    setEmptyState(false, true);
+  } else {
+    setEmptyState(false, false);
+  }
+
+  generateButton.addEventListener("click", () => {
+    const latestPreferences = getPreferences();
+    if (!hasPreferenceSignals(latestPreferences)) {
+      setEmptyState(true, false);
+      return;
+    }
+
+    const today = getTodayKey();
+    const alreadySaved = getDigestForDate(today);
+    const digestJobs =
+      alreadySaved?.jobs ||
+      generateDigestJobs(latestPreferences).filter(
+        (job) => job.matchScore >= Number(latestPreferences.minMatchScore || 40)
+      );
+    const record = alreadySaved || { date: today, jobs: digestJobs };
+    if (!alreadySaved) {
+      setDigestForDate(today, record);
+    }
+
+    if (record.jobs.length === 0) {
+      setEmptyState(false, true);
+      return;
+    }
+
+    blocking.classList.add("hidden");
+    noMatch.classList.add("hidden");
+    renderDigestCard(record);
+    setDigestActions(record);
+  });
+}
+
 function openModal(job) {
   const existing = document.getElementById("jobModal");
   if (existing) existing.remove();
@@ -566,6 +752,7 @@ function renderRoute(pathname) {
   if (route.view === "dashboard") mountDashboard();
   if (route.view === "saved") mountSaved();
   if (route.view === "settings") mountSettings();
+  if (route.view === "digest") mountDigest();
 }
 
 function navigate(pathname) {
