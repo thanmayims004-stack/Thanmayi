@@ -1,16 +1,10 @@
-# Modern Greeting Web App
+# Job Notification App — Design System Foundation
 
-A clean, animated greeting app built with plain HTML, CSS, and JavaScript.
+This is a calm, coherent UI foundation for a premium B2C job notification product. It includes the required global layout structure, typography rules, spacing scale, and core component styles (buttons, inputs, cards, badges, alerts, empty states, and the checklist proof footer).
 
-## Features
+## Run
 
-- Welcome label and prompt text: `Enter Your Name`
-- Input placeholder: `Type your Name here`
-- Submit button labeled `Greet`
-- Dynamic greeting output: `Hello <name>`
-- Random popup animation style on each click
-- Glowing hover effects and burst particles for modern UI feel
-- Fully contained within browser window without layout overflow
+Open `index.html` in a modern browser.
 
 ## Project Structure
 
@@ -19,12 +13,8 @@ greeting app/
 ├── index.html
 ├── assets/
 │   ├── css/
-│   │   └── styles.css
+│   │   └── job-design-system.css
 │   └── js/
-│       └── app.js
+│       └── job-design-system.js
 └── README.md
 ```
-
-## Run
-
-Open `index.html` in any modern browser.
