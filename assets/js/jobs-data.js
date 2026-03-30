@@ -128,3 +128,5 @@ const JOBS_DATA = (() => {
 
   return jobs;
 })();
+
+window.JOBS_DATA = JOBS_DATA;

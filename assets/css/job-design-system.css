@@ -202,6 +202,13 @@ a:hover {
   gap: var(--s-16);
 }
 
+.toggle-row {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+}
+
 .job-list {
   display: flex;
   flex-direction: column;
@@ -237,12 +244,45 @@ a:hover {
   max-width: 720px;
 }
 
+.job-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-8);
+}
+
 .source-badge {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--s-8) var(--s-16);
   font-size: 16px;
   line-height: 1.2;
+}
+
+.match-badge {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-8) var(--s-16);
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.match--high {
+  color: #2f6f45;
+  border-color: #2f6f45;
+}
+
+.match--medium {
+  color: #8c5c16;
+  border-color: #8c5c16;
+}
+
+.match--neutral {
+  color: var(--text);
+}
+
+.match--low {
+  color: #6f6f6f;
+  border-color: #9d9d9d;
 }
 
 .job-actions {
@@ -259,6 +299,14 @@ a:hover {
 
 .hidden {
   display: none;
+}
+
+.status-banner {
+  margin: 0;
+  max-width: 720px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-16);
 }
 
 .modal-overlay {
@@ -306,6 +354,12 @@ a:hover {
   color: var(--text);
   font-family: var(--sans);
   font-size: 16px;
+}
+
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-16);
 }
 
 @media (max-width: 900px) {

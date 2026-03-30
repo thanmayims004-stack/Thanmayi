@@ -3,7 +3,8 @@ const menuToggle = document.getElementById("menuToggle");
 const mobileMenu = document.getElementById("mobileMenu");
 const routeLinks = document.querySelectorAll("[data-route-link]");
 const STORAGE_KEY = "job-notification-tracker:saved-jobs";
-const jobs = Array.isArray(window.JOBS_DATA) ? window.JOBS_DATA : JOBS_DATA;
+const PREFS_KEY = "jobTrackerPreferences";
+const jobs = Array.isArray(window.JOBS_DATA) ? window.JOBS_DATA : [];
 
 const ROUTES = {
   "/": { view: "landing", isNotFound: false },
@@ -34,6 +35,75 @@ function getSavedIds() {
   }
 }
 
+function defaultPreferences() {
+  return {
+    roleKeywords: "",
+    preferredLocations: [],
+    preferredMode: [],
+    experienceLevel: "",
+    skills: "",
+    minMatchScore: 40,
+  };
+}
+
+function getPreferences() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    return {
+      ...defaultPreferences(),
+      ...parsed,
+      preferredLocations: Array.isArray(parsed.preferredLocations) ? parsed.preferredLocations : [],
+      preferredMode: Array.isArray(parsed.preferredMode) ? parsed.preferredMode : [],
+      minMatchScore: Number.isFinite(Number(parsed.minMatchScore))
+        ? Number(parsed.minMatchScore)
+        : 40,
+    };
+  } catch (_err) {
+    return defaultPreferences();
+  }
+}
+
+function setPreferences(preferences) {
+  localStorage.setItem(PREFS_KEY, JSON.stringify(preferences));
+}
+
+function parseCommaValues(value) {
+  return value
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function hasPreferenceSignals(preferences) {
+  return (
+    parseCommaValues(preferences.roleKeywords).length > 0 ||
+    preferences.preferredLocations.length > 0 ||
+    preferences.preferredMode.length > 0 ||
+    Boolean(preferences.experienceLevel) ||
+    parseCommaValues(preferences.skills).length > 0
+  );
+}
+
+function computeMatchScore(job, preferences) {
+  const roleKeywords = parseCommaValues(preferences.roleKeywords);
+  const userSkills = parseCommaValues(preferences.skills);
+  const title = job.title.toLowerCase();
+  const description = job.description.toLowerCase();
+  const jobSkills = job.skills.map((skill) => skill.toLowerCase());
+  let score = 0;
+
+  if (roleKeywords.some((keyword) => title.includes(keyword))) score += 25;
+  if (roleKeywords.some((keyword) => description.includes(keyword))) score += 15;
+  if (preferences.preferredLocations.includes(job.location)) score += 15;
+  if (preferences.preferredMode.includes(job.mode)) score += 10;
+  if (preferences.experienceLevel && preferences.experienceLevel === job.experience) score += 10;
+  if (userSkills.some((skill) => jobSkills.includes(skill))) score += 15;
+  if (job.postedDaysAgo <= 2) score += 5;
+  if (job.source === "Linkedin") score += 5;
+
+  return Math.min(score, 100);
+}
+
 function setSavedIds(ids) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
 }
@@ -61,6 +131,10 @@ function renderFilters(sectionId) {
   const modes = [...new Set(jobs.map((job) => job.mode))];
   const experiences = ["Fresher", "0-1", "1-3", "3-5"];
   const sources = ["Linkedin", "Naukri", "Indeed"];
+  const showMatchesToggle =
+    sectionId === "dashboard"
+      ? `<label class="toggle-row"><input type="checkbox" data-filter="${sectionId}-thresholdOnly" /> Show only jobs above my threshold</label>`
+      : "";
 
   return `
     <section class="filter-bar" aria-label="Filter jobs">
@@ -83,20 +157,33 @@ function renderFilters(sectionId) {
       </select>
       <select class="field-input" data-filter="${sectionId}-sort">
         <option value="latest">Latest</option>
-        <option value="oldest">Oldest</option>
+        <option value="matchScore">Match Score</option>
+        <option value="salary">Salary</option>
       </select>
+      ${showMatchesToggle}
     </section>
   `;
 }
 
-function renderJobCard(job) {
+function getScoreClass(score) {
+  if (score >= 80) return "match--high";
+  if (score >= 60) return "match--medium";
+  if (score >= 40) return "match--neutral";
+  return "match--low";
+}
+
+function renderJobCard(job, preferences) {
   const postedText = job.postedDaysAgo === 0 ? "Today" : `${job.postedDaysAgo} days ago`;
   const saveText = isSaved(job.id) ? "Saved" : "Save";
+  const matchScore = computeMatchScore(job, preferences);
   return `
     <article class="job-card" data-job-id="${job.id}">
       <div class="job-card__head">
         <h3 class="job-title">${job.title}</h3>
-        <span class="source-badge">${job.source}</span>
+        <div class="job-badges">
+          <span class="source-badge">${job.source}</span>
+          <span class="match-badge ${getScoreClass(matchScore)}">${matchScore}% match</span>
+        </div>
       </div>
       <p class="job-meta">${job.company} · ${job.location} · ${job.mode}</p>
       <p class="job-meta">${job.experience} · ${job.salaryRange} · ${postedText}</p>
@@ -110,12 +197,17 @@ function renderJobCard(job) {
 }
 
 function renderJobListMarkup(sectionId, heading, subtext, includeEmptyCopy) {
+  const banner =
+    sectionId === "dashboard"
+      ? `<p id="preferencesBanner" class="status-banner hidden">Set your preferences to activate intelligent matching.</p>`
+      : "";
   return `
     <section class="route-placeholder">
       <div class="text-block">
         <h1 class="route-title">${heading}</h1>
         <p class="route-subtext">${subtext}</p>
       </div>
+      ${banner}
       ${renderFilters(sectionId)}
       <section id="${sectionId}-list" class="job-list" aria-live="polite"></section>
       <p id="${sectionId}-no-results" class="route-subtext hidden">${includeEmptyCopy}</p>
@@ -146,19 +238,49 @@ function renderTemplate(route) {
   }
 
   if (route.view === "settings") {
+    const preferences = getPreferences();
+    const locations = [...new Set(jobs.map((job) => job.location))].sort();
+    const experienceOptions = ["Fresher", "0-1", "1-3", "3-5"];
+    const locationOptions = locations
+      .map((location) => {
+        const selected = preferences.preferredLocations.includes(location) ? "selected" : "";
+        return `<option value="${location}" ${selected}>${location}</option>`;
+      })
+      .join("");
+    const experienceMarkup = experienceOptions
+      .map((value) => {
+        const selected = preferences.experienceLevel === value ? "selected" : "";
+        return `<option value="${value}" ${selected}>${value}</option>`;
+      })
+      .join("");
+    const modeChecked = (mode) => (preferences.preferredMode.includes(mode) ? "checked" : "");
     return `
       <section class="route-placeholder text-block">
         <h1 class="route-title">Settings</h1>
-        <p class="route-subtext">This section will be built in the next step.</p>
+        <p class="route-subtext">Set your preferences to improve ranking and threshold filtering on Dashboard.</p>
         <div class="placeholder-panel">
           <label class="field-label" for="roleKeywords">Role keywords</label>
-          <input id="roleKeywords" class="field-input" type="text" placeholder="e.g. React Developer, Data Analyst" />
-          <label class="field-label" for="locations">Preferred locations</label>
-          <input id="locations" class="field-input" type="text" placeholder="e.g. Bengaluru, Remote India" />
-          <label class="field-label" for="mode">Mode (Remote / Hybrid / Onsite)</label>
-          <select id="mode" class="field-input"><option>Remote</option><option>Hybrid</option><option>Onsite</option></select>
-          <label class="field-label" for="experience">Experience level</label>
-          <input id="experience" class="field-input" type="text" placeholder="e.g. 1-3 years" />
+          <input id="roleKeywords" class="field-input" type="text" placeholder="e.g. React Developer, Data Analyst" value="${preferences.roleKeywords}" />
+          <label class="field-label" for="preferredLocations">Preferred locations</label>
+          <select id="preferredLocations" class="field-input" multiple>${locationOptions}</select>
+          <label class="field-label">Preferred mode</label>
+          <div class="checkbox-group">
+            <label><input type="checkbox" name="preferredMode" value="Remote" ${modeChecked("Remote")} /> Remote</label>
+            <label><input type="checkbox" name="preferredMode" value="Hybrid" ${modeChecked("Hybrid")} /> Hybrid</label>
+            <label><input type="checkbox" name="preferredMode" value="Onsite" ${modeChecked("Onsite")} /> Onsite</label>
+          </div>
+          <label class="field-label" for="experienceLevel">Experience level</label>
+          <select id="experienceLevel" class="field-input">
+            <option value="">Any experience</option>
+            ${experienceMarkup}
+          </select>
+          <label class="field-label" for="skills">Skills</label>
+          <input id="skills" class="field-input" type="text" placeholder="e.g. React, SQL, AWS" value="${preferences.skills}" />
+          <label class="field-label" for="minMatchScore">Minimum match score</label>
+          <input id="minMatchScore" type="range" min="0" max="100" step="1" value="${preferences.minMatchScore}" />
+          <p id="minMatchScoreValue" class="job-meta">${preferences.minMatchScore}</p>
+          <button id="savePreferences" class="btn-primary" type="button">Save Preferences</button>
+          <p id="preferencesStatus" class="job-meta"></p>
         </div>
       </section>
     `;
@@ -169,7 +291,7 @@ function renderTemplate(route) {
       "dashboard",
       "Dashboard",
       "No jobs yet. In the next step, you will load a realistic dataset.",
-      "No jobs match your search."
+      "No roles match your criteria. Adjust filters or lower threshold."
     );
   }
 
@@ -178,7 +300,7 @@ function renderTemplate(route) {
       "saved",
       "Saved",
       "Your bookmarked opportunities appear here for quick review.",
-      "No jobs match your search."
+      "No roles match your criteria. Adjust filters or lower threshold."
     );
   }
 
@@ -206,6 +328,11 @@ function applyFilters(inputJobs, sectionId) {
   const experience = document.querySelector(`[data-filter="${sectionId}-experience"]`)?.value || "";
   const source = document.querySelector(`[data-filter="${sectionId}-source"]`)?.value || "";
   const sort = document.querySelector(`[data-filter="${sectionId}-sort"]`)?.value || "latest";
+  const thresholdOnly = Boolean(
+    document.querySelector(`[data-filter="${sectionId}-thresholdOnly"]`)?.checked
+  );
+  const preferences = getPreferences();
+  const threshold = Number(preferences.minMatchScore) || 40;
 
   const filtered = inputJobs.filter((job) => {
     const matchesKeyword =
@@ -216,11 +343,39 @@ function applyFilters(inputJobs, sectionId) {
     const matchesMode = !mode || job.mode === mode;
     const matchesExperience = !experience || job.experience === experience;
     const matchesSource = !source || job.source === source;
-    return matchesKeyword && matchesLocation && matchesMode && matchesExperience && matchesSource;
+    const matchesThreshold =
+      !thresholdOnly || computeMatchScore(job, preferences) >= threshold;
+    return (
+      matchesKeyword &&
+      matchesLocation &&
+      matchesMode &&
+      matchesExperience &&
+      matchesSource &&
+      matchesThreshold
+    );
   });
 
-  filtered.sort((a, b) => (sort === "oldest" ? b.postedDaysAgo - a.postedDaysAgo : a.postedDaysAgo - b.postedDaysAgo));
+  if (sort === "matchScore") {
+    filtered.sort(
+      (a, b) => computeMatchScore(b, preferences) - computeMatchScore(a, preferences)
+    );
+  } else if (sort === "salary") {
+    filtered.sort((a, b) => extractSalaryValue(b.salaryRange) - extractSalaryValue(a.salaryRange));
+  } else {
+    filtered.sort((a, b) => a.postedDaysAgo - b.postedDaysAgo);
+  }
+
   return filtered;
+}
+
+function extractSalaryValue(salaryRange) {
+  const text = String(salaryRange || "").toLowerCase();
+  const matches = text.match(/\d+(\.\d+)?/g);
+  if (!matches || matches.length === 0) return 0;
+  const max = Math.max(...matches.map(Number));
+  if (text.includes("lpa")) return max * 100000;
+  if (text.includes("k")) return max * 1000;
+  return max;
 }
 
 function wireJobCardActions(container, list) {
@@ -249,17 +404,31 @@ function mountList(sectionId, baseJobs) {
   const listContainer = document.getElementById(`${sectionId}-list`);
   const noResults = document.getElementById(`${sectionId}-no-results`);
   if (!listContainer || !noResults) return;
+  const preferences = getPreferences();
+  const banner = document.getElementById("preferencesBanner");
+  if (banner) {
+    banner.classList.toggle("hidden", hasPreferenceSignals(preferences));
+  }
+  let previousMarkup = "";
 
   const render = () => {
+    const livePreferences = getPreferences();
     const filtered = applyFilters(baseJobs, sectionId);
     if (filtered.length === 0) {
-      listContainer.innerHTML = "";
+      if (previousMarkup !== "") {
+        listContainer.innerHTML = "";
+        previousMarkup = "";
+      }
       noResults.classList.remove("hidden");
       return;
     }
     noResults.classList.add("hidden");
-    listContainer.innerHTML = filtered.map(renderJobCard).join("");
-    wireJobCardActions(listContainer, filtered);
+    const markup = filtered.map((job) => renderJobCard(job, livePreferences)).join("");
+    if (markup !== previousMarkup) {
+      listContainer.innerHTML = markup;
+      previousMarkup = markup;
+      wireJobCardActions(listContainer, filtered);
+    }
   };
 
   app.querySelectorAll(`[data-filter^="${sectionId}-"]`).forEach((element) => {
@@ -299,6 +468,39 @@ function mountSaved() {
     element.disabled = false;
   });
   mountList("saved", savedJobs);
+}
+
+function mountSettings() {
+  const saveButton = document.getElementById("savePreferences");
+  const status = document.getElementById("preferencesStatus");
+  const slider = document.getElementById("minMatchScore");
+  const sliderLabel = document.getElementById("minMatchScoreValue");
+  if (!saveButton || !status || !slider || !sliderLabel) return;
+
+  slider.addEventListener("input", () => {
+    sliderLabel.textContent = slider.value;
+  });
+
+  saveButton.addEventListener("click", () => {
+    const selectedLocations = Array.from(
+      document.getElementById("preferredLocations")?.selectedOptions || []
+    ).map((option) => option.value);
+    const selectedModes = Array.from(
+      document.querySelectorAll('input[name="preferredMode"]:checked')
+    ).map((input) => input.value);
+
+    const preferences = {
+      roleKeywords: document.getElementById("roleKeywords")?.value || "",
+      preferredLocations: selectedLocations,
+      preferredMode: selectedModes,
+      experienceLevel: document.getElementById("experienceLevel")?.value || "",
+      skills: document.getElementById("skills")?.value || "",
+      minMatchScore: Number(slider.value),
+    };
+
+    setPreferences(preferences);
+    status.textContent = "Preferences saved.";
+  });
 }
 
 function openModal(job) {
@@ -363,6 +565,7 @@ function renderRoute(pathname) {
 
   if (route.view === "dashboard") mountDashboard();
   if (route.view === "saved") mountSaved();
+  if (route.view === "settings") mountSettings();
 }
 
 function navigate(pathname) {
