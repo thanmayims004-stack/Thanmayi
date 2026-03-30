@@ -209,6 +209,10 @@ a:hover {
   gap: var(--s-8);
 }
 
+.filter-clear {
+  justify-self: start;
+}
+
 .job-list {
   display: flex;
   flex-direction: column;
@@ -291,6 +295,48 @@ a:hover {
   gap: var(--s-16);
 }
 
+.job-status-badge {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-8) var(--s-16);
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.status--not-applied {
+  color: var(--text);
+}
+
+.status--applied {
+  color: #245c9a;
+  border-color: #245c9a;
+}
+
+.status--rejected {
+  color: #9a2d2d;
+  border-color: #9a2d2d;
+}
+
+.status--selected {
+  color: #2f6f45;
+  border-color: #2f6f45;
+}
+
+.status-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-8);
+}
+
+.status-button {
+  padding: var(--s-8) var(--s-16);
+}
+
+.status-button.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .empty-title {
   margin: 0;
   font-family: var(--serif);
@@ -347,6 +393,46 @@ a:hover {
   flex-direction: column;
   gap: var(--s-8);
   background: #ffffff;
+}
+
+.digest-updates {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-16);
+  background: var(--bg);
+}
+
+.digest-updates-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-16);
+}
+
+.digest-update-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+}
+
+.toast {
+  position: fixed;
+  right: var(--s-24);
+  bottom: var(--s-24);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #ffffff;
+  color: var(--text);
+  padding: var(--s-16) var(--s-24);
+  z-index: 1000;
 }
 
 .modal-overlay {

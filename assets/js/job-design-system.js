@@ -4,6 +4,8 @@ const mobileMenu = document.getElementById("mobileMenu");
 const routeLinks = document.querySelectorAll("[data-route-link]");
 const STORAGE_KEY = "job-notification-tracker:saved-jobs";
 const PREFS_KEY = "jobTrackerPreferences";
+const STATUS_KEY_PREFIX = "jobTrackerStatus|";
+const STATUS_UPDATES_KEY = "jobTrackerStatusUpdates";
 const jobs = Array.isArray(window.JOBS_DATA) ? window.JOBS_DATA : [];
 const DIGEST_PREFIX = "jobTrackerDigest_";
 
@@ -66,6 +68,48 @@ function getPreferences() {
 
 function setPreferences(preferences) {
   localStorage.setItem(PREFS_KEY, JSON.stringify(preferences));
+}
+
+function getStatusMap() {
+  const map = {};
+  jobs.forEach((job) => {
+    const value = localStorage.getItem(`${STATUS_KEY_PREFIX}${job.id}`);
+    if (value) map[job.id] = value;
+  });
+  return map;
+}
+
+function getJobStatus(jobId) {
+  const status = getStatusMap()[jobId];
+  return status || "Not Applied";
+}
+
+function getStatusUpdates() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STATUS_UPDATES_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_err) {
+    return [];
+  }
+}
+
+function pushStatusUpdate(entry) {
+  const updates = getStatusUpdates();
+  const next = [entry, ...updates].slice(0, 30);
+  localStorage.setItem(STATUS_UPDATES_KEY, JSON.stringify(next));
+}
+
+function setJobStatus(job, status) {
+  localStorage.setItem(`${STATUS_KEY_PREFIX}${job.id}`, status);
+  if (status !== "Not Applied") {
+    pushStatusUpdate({
+      jobId: job.id,
+      title: job.title,
+      company: job.company,
+      status,
+      changedAt: new Date().toISOString(),
+    });
+  }
 }
 
 function parseCommaValues(value) {
@@ -183,12 +227,28 @@ function optionsMarkup(values) {
 
 function renderFilters(sectionId) {
   const locations = [...new Set(jobs.map((job) => job.location))].sort();
+  if (locations.includes("Bengaluru") && !locations.includes("Bangalore")) {
+    locations.push("Bangalore");
+    locations.sort();
+  }
   const modes = [...new Set(jobs.map((job) => job.mode))];
   const experiences = ["Fresher", "0-1", "1-3", "3-5"];
   const sources = ["Linkedin", "Naukri", "Indeed"];
   const showMatchesToggle =
     sectionId === "dashboard"
       ? `<label class="toggle-row"><input type="checkbox" data-filter="${sectionId}-thresholdOnly" /> Show only jobs above my threshold</label>`
+      : "";
+  const statusFilter =
+    sectionId === "dashboard"
+      ? `
+      <select class="field-input" data-filter="${sectionId}-status">
+        <option value="">All statuses</option>
+        <option value="Not Applied">Not Applied</option>
+        <option value="Applied">Applied</option>
+        <option value="Rejected">Rejected</option>
+        <option value="Selected">Selected</option>
+      </select>
+    `
       : "";
 
   return `
@@ -215,7 +275,9 @@ function renderFilters(sectionId) {
         <option value="matchScore">Match Score</option>
         <option value="salary">Salary</option>
       </select>
+      ${statusFilter}
       ${showMatchesToggle}
+      <button class="btn-secondary filter-clear" type="button" data-action="clear-filters" data-section="${sectionId}">Clear All</button>
     </section>
   `;
 }
@@ -227,10 +289,18 @@ function getScoreClass(score) {
   return "match--low";
 }
 
+function getStatusClass(status) {
+  if (status === "Applied") return "status--applied";
+  if (status === "Rejected") return "status--rejected";
+  if (status === "Selected") return "status--selected";
+  return "status--not-applied";
+}
+
 function renderJobCard(job, preferences) {
   const postedText = job.postedDaysAgo === 0 ? "Today" : `${job.postedDaysAgo} days ago`;
   const saveText = isSaved(job.id) ? "Saved" : "Save";
   const matchScore = computeMatchScore(job, preferences);
+  const status = getJobStatus(job.id);
   return `
     <article class="job-card" data-job-id="${job.id}">
       <div class="job-card__head">
@@ -238,6 +308,7 @@ function renderJobCard(job, preferences) {
         <div class="job-badges">
           <span class="source-badge">${job.source}</span>
           <span class="match-badge ${getScoreClass(matchScore)}">${matchScore}% match</span>
+          <span class="job-status-badge ${getStatusClass(status)}">${status}</span>
         </div>
       </div>
       <p class="job-meta">${job.company} · ${job.location} · ${job.mode}</p>
@@ -246,6 +317,12 @@ function renderJobCard(job, preferences) {
         <button class="btn-secondary" type="button" data-action="view">View</button>
         <button class="btn-secondary" type="button" data-action="save">${saveText}</button>
         <a class="btn-primary" href="${job.applyUrl}" target="_blank" rel="noopener noreferrer">Apply</a>
+      </div>
+      <div class="status-controls" role="group" aria-label="Application status">
+        <button class="btn-secondary status-button ${status === "Not Applied" ? "is-active" : ""}" type="button" data-action="status" data-status="Not Applied">Not Applied</button>
+        <button class="btn-secondary status-button ${status === "Applied" ? "is-active" : ""}" type="button" data-action="status" data-status="Applied">Applied</button>
+        <button class="btn-secondary status-button ${status === "Rejected" ? "is-active" : ""}" type="button" data-action="status" data-status="Rejected">Rejected</button>
+        <button class="btn-secondary status-button ${status === "Selected" ? "is-active" : ""}" type="button" data-action="status" data-status="Selected">Selected</button>
       </div>
     </article>
   `;
@@ -374,6 +451,7 @@ function renderTemplate(route) {
         <p id="digestBlockingMessage" class="status-banner hidden">Set preferences to generate a personalized digest.</p>
         <p id="digestNoMatchMessage" class="status-banner hidden">No matching roles today. Check again tomorrow.</p>
         <section id="digestCard" class="digest-card hidden" aria-live="polite"></section>
+        <section id="digestUpdates" class="digest-updates"></section>
       </section>
     `;
   }
@@ -393,21 +471,29 @@ function applyFilters(inputJobs, sectionId) {
   const experience = document.querySelector(`[data-filter="${sectionId}-experience"]`)?.value || "";
   const source = document.querySelector(`[data-filter="${sectionId}-source"]`)?.value || "";
   const sort = document.querySelector(`[data-filter="${sectionId}-sort"]`)?.value || "latest";
+  const status = document.querySelector(`[data-filter="${sectionId}-status"]`)?.value || "";
   const thresholdOnly = Boolean(
     document.querySelector(`[data-filter="${sectionId}-thresholdOnly"]`)?.checked
   );
   const preferences = getPreferences();
   const threshold = Number(preferences.minMatchScore) || 40;
+  const normalizeLocation = (value) =>
+    String(value || "")
+      .trim()
+      .toLowerCase()
+      .replace("bangalore", "bengaluru");
 
   const filtered = inputJobs.filter((job) => {
     const matchesKeyword =
       keyword.length === 0 ||
       job.title.toLowerCase().includes(keyword) ||
       job.company.toLowerCase().includes(keyword);
-    const matchesLocation = !location || job.location === location;
+    const matchesLocation =
+      !location || normalizeLocation(job.location) === normalizeLocation(location);
     const matchesMode = !mode || job.mode === mode;
     const matchesExperience = !experience || job.experience === experience;
     const matchesSource = !source || job.source === source;
+    const matchesStatus = !status || getJobStatus(job.id) === status;
     const matchesThreshold =
       !thresholdOnly || computeMatchScore(job, preferences) >= threshold;
     return (
@@ -416,6 +502,7 @@ function applyFilters(inputJobs, sectionId) {
       matchesMode &&
       matchesExperience &&
       matchesSource &&
+      matchesStatus &&
       matchesThreshold
     );
   });
@@ -463,6 +550,26 @@ function wireJobCardActions(container, list) {
       }
     });
   });
+
+  container.querySelectorAll("[data-action='status']").forEach((button) => {
+    button.addEventListener("click", () => {
+      const card = button.closest("[data-job-id]");
+      const status = button.getAttribute("data-status") || "Not Applied";
+      if (!card) return;
+      const job = list.find((item) => item.id === card.dataset.jobId);
+      if (!job) return;
+      setJobStatus(job, status);
+      if (status !== "Not Applied") {
+        showToast(`Status updated: ${status}`);
+      }
+      const currentPath = normalizePath(window.location.pathname);
+      if (currentPath === "/saved") {
+        mountSaved();
+      } else if (currentPath === "/dashboard") {
+        mountDashboard();
+      }
+    });
+  });
 }
 
 function mountList(sectionId, baseJobs) {
@@ -475,6 +582,22 @@ function mountList(sectionId, baseJobs) {
     banner.classList.toggle("hidden", hasPreferenceSignals(preferences));
   }
   let previousMarkup = "";
+
+  const resetFilters = () => {
+    app.querySelectorAll(`[data-filter^="${sectionId}-"]`).forEach((element) => {
+      if (element instanceof HTMLInputElement && element.type === "checkbox") {
+        element.checked = false;
+      } else if (element instanceof HTMLSelectElement) {
+        if (element.dataset.filter === `${sectionId}-sort`) {
+          element.value = "latest";
+        } else {
+          element.value = "";
+        }
+      } else if (element instanceof HTMLInputElement) {
+        element.value = "";
+      }
+    });
+  };
 
   const render = () => {
     const livePreferences = getPreferences();
@@ -499,6 +622,13 @@ function mountList(sectionId, baseJobs) {
   app.querySelectorAll(`[data-filter^="${sectionId}-"]`).forEach((element) => {
     element.addEventListener("input", render);
     element.addEventListener("change", render);
+  });
+
+  app.querySelectorAll(`[data-action="clear-filters"][data-section="${sectionId}"]`).forEach((button) => {
+    button.addEventListener("click", () => {
+      resetFilters();
+      render();
+    });
   });
 
   render();
@@ -568,6 +698,19 @@ function mountSettings() {
   });
 }
 
+function showToast(message) {
+  const existing = document.getElementById("statusToast");
+  if (existing) existing.remove();
+  const toast = document.createElement("div");
+  toast.id = "statusToast";
+  toast.className = "toast";
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, 2200);
+}
+
 function renderDigestCard(digestRecord) {
   const digestCard = document.getElementById("digestCard");
   if (!digestCard) return;
@@ -606,7 +749,8 @@ function mountDigest() {
   const blocking = document.getElementById("digestBlockingMessage");
   const noMatch = document.getElementById("digestNoMatchMessage");
   const digestCard = document.getElementById("digestCard");
-  if (!generateButton || !copyButton || !emailLink || !blocking || !noMatch || !digestCard) return;
+  const updatesContainer = document.getElementById("digestUpdates");
+  if (!generateButton || !copyButton || !emailLink || !blocking || !noMatch || !digestCard || !updatesContainer) return;
 
   const preferences = getPreferences();
   const hasPrefs = hasPreferenceSignals(preferences);
@@ -645,6 +789,34 @@ function mountDigest() {
     };
   };
 
+  const renderUpdates = () => {
+    const updates = getStatusUpdates().slice(0, 8);
+    if (updates.length === 0) {
+      updatesContainer.innerHTML = `
+        <h3 class="job-title">Recent Status Updates</h3>
+        <p class="route-subtext">No recent status updates.</p>
+      `;
+      return;
+    }
+    updatesContainer.innerHTML = `
+      <h3 class="job-title">Recent Status Updates</h3>
+      <div class="digest-updates-list">
+        ${updates
+          .map((update) => {
+            const changedDate = new Date(update.changedAt).toLocaleDateString();
+            return `
+              <article class="digest-update-item">
+                <p class="job-meta">${update.title}</p>
+                <p class="job-meta">${update.company}</p>
+                <p class="job-meta">${update.status} · ${changedDate}</p>
+              </article>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+  };
+
   if (!hasPrefs) {
     setEmptyState(true, false);
   } else if (existingDigest && existingDigest.jobs.length > 0) {
@@ -657,6 +829,7 @@ function mountDigest() {
   } else {
     setEmptyState(false, false);
   }
+  renderUpdates();
 
   generateButton.addEventListener("click", () => {
     const latestPreferences = getPreferences();
@@ -686,6 +859,7 @@ function mountDigest() {
     noMatch.classList.add("hidden");
     renderDigestCard(record);
     setDigestActions(record);
+    renderUpdates();
   });
 }
 
