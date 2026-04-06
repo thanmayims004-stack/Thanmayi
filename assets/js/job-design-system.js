@@ -8,6 +8,7 @@ const STATUS_KEY_PREFIX = "jobTrackerStatus|";
 const STATUS_UPDATES_KEY = "jobTrackerStatusUpdates";
 const jobs = Array.isArray(window.JOBS_DATA) ? window.JOBS_DATA : [];
 const DIGEST_PREFIX = "jobTrackerDigest_";
+const TEST_STATUS_KEY = "jobTrackerTestStatus";
 
 const ROUTES = {
   "/": { view: "landing", isNotFound: false },
@@ -16,6 +17,8 @@ const ROUTES = {
   "/saved": { view: "saved", isNotFound: false },
   "/digest": { view: "digest", isNotFound: false },
   "/proof": { view: "proof", isNotFound: false },
+  "/jt/07-test": { view: "test", isNotFound: false },
+  "/jt/08-ship": { view: "ship", isNotFound: false },
 };
 
 function normalizePath(pathname) {
@@ -456,6 +459,14 @@ function renderTemplate(route) {
     `;
   }
 
+  if (route.view === "test") {
+    return renderTestChecklist();
+  }
+
+  if (route.view === "ship") {
+    return renderShipLock();
+  }
+
   return `
     <section class="route-placeholder text-block">
       <h1 class="route-title">Proof</h1>
@@ -627,6 +638,7 @@ function mountList(sectionId, baseJobs) {
   app.querySelectorAll(`[data-action="clear-filters"][data-section="${sectionId}"]`).forEach((button) => {
     button.addEventListener("click", () => {
       resetFilters();
+      showToast("Filters reset");
       render();
     });
   });
@@ -696,6 +708,148 @@ function mountSettings() {
     setPreferences(preferences);
     status.textContent = "Preferences saved.";
   });
+}
+
+function getTestStatus() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(TEST_STATUS_KEY) || "{}");
+    return typeof parsed === "object" && parsed !== null ? parsed : {};
+  } catch (_err) {
+    return {};
+  }
+}
+
+function setTestStatus(testId, checked) {
+  const status = getTestStatus();
+  status[testId] = checked;
+  localStorage.setItem(TEST_STATUS_KEY, JSON.stringify(status));
+}
+
+function getTestProgress() {
+  const status = getTestStatus();
+  const total = 10;
+  const passed = Object.values(status).filter(Boolean).length;
+  return { passed, total };
+}
+
+function renderTestChecklist() {
+  const testStatus = getTestStatus();
+  const { passed, total } = getTestProgress();
+  
+  const tests = [
+    { id: "prefs-persist", label: "Preferences persist after refresh", tooltip: "Set preferences in Settings, refresh page, verify they remain" },
+    { id: "match-score", label: "Match score calculates correctly", tooltip: "Check that scores appear and are reasonable (0-100)" },
+    { id: "matches-toggle", label: "\"Show only matches\" toggle works", tooltip: "Toggle the switch and verify filtering behavior" },
+    { id: "save-persist", label: "Save job persists after refresh", tooltip: "Save a job, refresh page, verify it remains saved" },
+    { id: "apply-newtab", label: "Apply opens in new tab", tooltip: "Click Apply on any job, verify it opens in new tab" },
+    { id: "status-persist", label: "Status update persists after refresh", tooltip: "Change job status, refresh page, verify it remains" },
+    { id: "status-filter", label: "Status filter works correctly", tooltip: "Filter by status, verify correct jobs appear" },
+    { id: "digest-top10", label: "Digest generates top 10 by score", tooltip: "Generate digest, verify it shows top 10 matches" },
+    { id: "digest-persist", label: "Digest persists for the day", tooltip: "Generate digest, refresh page, verify it persists" },
+    { id: "no-errors", label: "No console errors on main pages", tooltip: "Check browser console for errors on main pages" }
+  ];
+
+  const testItems = tests.map(test => `
+    <li class="test-item">
+      <label class="test-label">
+        <input type="checkbox" 
+               class="test-checkbox" 
+               data-test-id="${test.id}" 
+               ${testStatus[test.id] ? "checked" : ""}>
+        <span class="test-text">${test.label}</span>
+        <span class="test-tooltip" title="${test.tooltip}">ⓘ</span>
+      </label>
+    </li>
+  `).join("");
+
+  return `
+    <section class="route-placeholder">
+      <div class="text-block">
+        <h1 class="route-title">Test Checklist</h1>
+        <p class="route-subtext">Verify all functionality before shipping.</p>
+      </div>
+      
+      <div class="test-summary">
+        <div class="test-progress">
+          <span class="test-count">Tests Passed: ${passed} / ${total}</span>
+          ${passed < total ? '<span class="test-warning">Resolve all issues before shipping.</span>' : ''}
+        </div>
+      </div>
+
+      <div class="route-actions">
+        <button id="resetTests" class="btn-secondary" type="button">Reset Test Status</button>
+      </div>
+
+      <ul class="test-list">
+        ${testItems}
+      </ul>
+    </section>
+  `;
+}
+
+function renderShipLock() {
+  const { passed, total } = getTestProgress();
+  
+  if (passed < total) {
+    return `
+      <section class="route-placeholder text-block">
+        <h1 class="route-title">Ship Locked</h1>
+        <p class="route-subtext">Complete all tests before shipping.</p>
+        <div class="route-actions">
+          <a href="/jt/07-test" class="btn-primary" data-route-link>Go to Test Checklist</a>
+        </div>
+      </section>
+    `;
+  }
+
+  return `
+    <section class="route-placeholder text-block">
+      <h1 class="route-title">Ready to Ship</h1>
+      <p class="route-subtext">All tests passed. You're good to go!</p>
+      <div class="route-actions">
+        <span class="success-badge">✓ All ${total} tests passed</span>
+      </div>
+    </section>
+  `;
+}
+
+function mountTest() {
+  const testCheckboxes = document.querySelectorAll(".test-checkbox");
+  const resetButton = document.getElementById("resetTests");
+
+  testCheckboxes.forEach(checkbox => {
+    checkbox.addEventListener("change", (e) => {
+      const testId = e.target.dataset.testId;
+      setTestStatus(testId, e.target.checked);
+      
+      // Update the test summary live
+      const { passed, total } = getTestProgress();
+      const testCount = document.querySelector(".test-count");
+      const testWarning = document.querySelector(".test-warning");
+      
+      if (testCount) {
+        testCount.textContent = `Tests Passed: ${passed} / ${total}`;
+      }
+      
+      if (testWarning) {
+        if (passed < total) {
+          if (!testWarning) {
+            const testProgress = document.querySelector(".test-progress");
+            testProgress.insertAdjacentHTML("beforeend", '<span class="test-warning">Resolve all issues before shipping.</span>');
+          }
+        } else {
+          testWarning.remove();
+        }
+      }
+    });
+  });
+
+  if (resetButton) {
+    resetButton.addEventListener("click", () => {
+      localStorage.removeItem(TEST_STATUS_KEY);
+      location.reload();
+    });
+  }
 }
 
 function showToast(message) {
@@ -927,6 +1081,7 @@ function renderRoute(pathname) {
   if (route.view === "saved") mountSaved();
   if (route.view === "settings") mountSettings();
   if (route.view === "digest") mountDigest();
+  if (route.view === "test") mountTest();
 }
 
 function navigate(pathname) {
